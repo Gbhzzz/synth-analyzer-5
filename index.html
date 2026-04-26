@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Synth Analyzer</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=Bebas+Neue&display=swap');
+:root {
+  --bg:#04080d; --s1:#080f17; --s2:#0c1820;
+  --border:#132030; --border2:#1e3048;
+  --bull:#05f0a0; --bear:#f03060; --warn:#f0c030;
+  --accent:#0088ff; --text:#8fafc8; --bright:#c8e0f0;
+  --muted:#2a4860; --step:#a060ff; --balanced:#ff8c00;
+  --verdict-go:#05f0a0; --verdict-wait:#f0c030; --verdict-no:#f03060;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:12px;min-height:100vh}
+body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.08) 2px,rgba(0,0,0,0.08) 4px);pointer-events:none;z-index:999}
+.wrap{max-width:480px;margin:0 auto;padding:16px 12px 80px}
+
+/* Header */
+.hdr{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.logo{font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:3px;color:var(--bright);line-height:1}
+.logo em{color:var(--accent);font-style:normal}
+.version{font-size:9px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-top:3px}
+.mode-toggle{display:flex;background:var(--s2);border:1px solid var(--border);border-radius:6px;padding:3px;gap:3px}
+.mode-btn{font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:700;letter-spacing:1px;padding:7px 12px;border-radius:4px;border:1px solid transparent;cursor:pointer;transition:all .15s;background:transparent;color:var(--muted);text-align:center;line-height:1.4;-webkit-user-select:none;user-select:none}
+.mode-btn.active-scalp{background:rgba(0,136,255,0.2);color:var(--accent);border-color:rgba(0,136,255,0.4)}
+.mode-btn.active-balanced{background:rgba(255,140,0,0.15);color:var(--balanced);border-color:rgba(255,140,0,0.4)}
+
+.mode-banner{border-radius:5px;padding:8px 12px;margin-bottom:12px;font-size:10px;line-height:1.5;border:1px solid}
+.mode-banner.scalp-banner{background:rgba(0,136,255,0.06);border-color:rgba(0,136,255,0.2);color:#6ab0ff}
+.mode-banner.balanced-banner{background:rgba(255,140,0,0.06);border-color:rgba(255,140,0,0.2);color:#ffaa44}
+
+.pills{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.pill{background:var(--s1);border:1px solid var(--border);color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;letter-spacing:1px;padding:8px 4px;border-radius:4px;cursor:pointer;text-align:center;transition:all .12s;-webkit-user-select:none;user-select:none}
+.pill:active{transform:scale(0.96)}
+.pill.active{background:rgba(0,136,255,0.12);border-color:var(--accent);color:var(--accent)}
+.pill.step-active{background:rgba(160,96,255,0.12);border-color:var(--step);color:var(--step)}
+
+.tf-row{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tf-btn{background:var(--s1);border:1px solid var(--border);color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:10px;padding:5px 10px;border-radius:3px;cursor:pointer;transition:all .12s}
+.tf-btn.active{border-color:var(--border2);color:var(--bright);background:var(--s2)}
+
+.fetch-btn{width:100%;background:linear-gradient(135deg,rgba(0,136,255,0.15),rgba(0,136,255,0.05));border:1px solid rgba(0,136,255,0.4);color:var(--accent);font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:3px;padding:16px;border-radius:6px;cursor:pointer;transition:all .15s;margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:10px}
+.fetch-btn.balanced-fetch{background:linear-gradient(135deg,rgba(255,140,0,0.12),rgba(255,140,0,0.04));border-color:rgba(255,140,0,0.4);color:var(--balanced)}
+.fetch-btn:active{transform:scale(0.98)}
+.fetch-btn:disabled{opacity:0.4;cursor:not-allowed;transform:none}
+
+/* Loading */
+.loading-wrap{display:none;flex-direction:column;align-items:center;gap:10px;padding:20px;background:var(--s1);border:1px solid var(--border);border-radius:6px;margin-bottom:12px}
+.loading-wrap.show{display:flex}
+.loader{width:28px;height:28px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-text{font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase}
+
+.error-box{display:none;background:rgba(240,48,96,0.08);border:1px solid rgba(240,48,96,0.3);border-radius:5px;padding:12px;font-size:11px;color:var(--bear);margin-bottom:10px;line-height:1.6}
+
+/* Candle age timer */
+.age-bar{display:none;background:var(--s1);border:1px solid var(--border);border-radius:5px;padding:8px 12px;margin-bottom:10px;flex-direction:row;align-items:center;justify-content:space-between}
+.age-bar.show{display:flex}
+.age-label{font-size:9px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+.age-value{font-size:11px;font-weight:700}
+.age-fresh{color:var(--bull)}
+.age-warn{color:var(--warn)}
+.age-stale{color:var(--bear)}
+.age-track{width:100px;height:3px;background:var(--border);border-radius:2px;overflow:hidden;margin-top:4px}
+.age-fill{height:100%;border-radius:2px;transition:width .5s,background .5s}
+
+/* Candle preview */
+.candle-preview{display:none;background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:12px 14px;margin-bottom:10px}
+.preview-title{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:8px;display:flex;justify-content:space-between}
+.preview-title span{color:var(--bull)}
+.preview-rows{display:flex;flex-direction:column;gap:3px}
+.preview-row{display:grid;grid-template-columns:20px 1fr 1fr 1fr 1fr;gap:4px;font-size:10px}
+.pr-num{color:var(--muted);text-align:center}
+.pr-bull{color:var(--bull);text-align:center}
+.pr-bear{color:var(--bear);text-align:center}
+.pr-h{color:#6ab0ff;text-align:center}
+.pr-l{color:#ff8080;text-align:center}
+
+/* MTF conflict banner */
+.mtf-banner{border-radius:6px;padding:12px 14px;margin-bottom:10px;border:1px solid;font-size:11px;line-height:1.6;display:none}
+.mtf-agree{background:rgba(5,240,160,0.06);border-color:rgba(5,240,160,0.3);color:var(--bull)}
+.mtf-conflict{background:rgba(240,192,48,0.06);border-color:rgba(240,192,48,0.3);color:var(--warn)}
+.mtf-title{font-size:9px;letter-spacing:2px;text-transform:uppercase;margin-bottom:6px;opacity:0.7}
+
+/* H1 bias lock */
+.h1-lock{border-radius:5px;padding:8px 12px;margin-bottom:10px;font-size:10px;line-height:1.5;border:1px solid;display:none}
+.h1-bull{background:rgba(5,240,160,0.06);border-color:rgba(5,240,160,0.25);color:var(--bull)}
+.h1-bear{background:rgba(240,48,96,0.06);border-color:rgba(240,48,96,0.25);color:var(--bear)}
+.h1-neutral{background:rgba(240,192,48,0.06);border-color:rgba(240,192,48,0.25);color:var(--warn)}
+
+/* Results */
+#results{display:none}
+.result-mode-badge{display:inline-block;font-size:9px;letter-spacing:1.5px;padding:3px 10px;border-radius:10px;margin-bottom:10px;text-transform:uppercase}
+.badge-scalp{background:rgba(0,136,255,0.15);color:var(--accent);border:1px solid rgba(0,136,255,0.3)}
+.badge-balanced{background:rgba(255,140,0,0.15);color:var(--balanced);border:1px solid rgba(255,140,0,0.3)}
+
+/* FINAL VERDICT — the big one */
+.verdict-card{border-radius:8px;padding:18px 16px;margin-bottom:10px;border:2px solid;position:relative;overflow:hidden}
+.verdict-card.go{background:rgba(5,240,160,0.06);border-color:rgba(5,240,160,0.5);box-shadow:0 0 30px rgba(5,240,160,0.08)}
+.verdict-card.wait{background:rgba(240,192,48,0.06);border-color:rgba(240,192,48,0.5);box-shadow:0 0 30px rgba(240,192,48,0.08)}
+.verdict-card.no{background:rgba(240,48,96,0.06);border-color:rgba(240,48,96,0.5);box-shadow:0 0 30px rgba(240,48,96,0.08)}
+
+.verdict-header{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.verdict-icon{font-size:22px;line-height:1}
+.verdict-title{font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:2px;line-height:1}
+.go .verdict-title{color:var(--verdict-go)}
+.wait .verdict-title{color:var(--verdict-wait)}
+.no .verdict-title{color:var(--verdict-no)}
+
+.verdict-action{font-size:13px;font-weight:700;color:var(--bright);margin-bottom:10px;padding:8px 10px;background:rgba(255,255,255,0.04);border-radius:4px;border-left:3px solid}
+.go .verdict-action{border-left-color:var(--bull)}
+.wait .verdict-action{border-left-color:var(--warn)}
+.no .verdict-action{border-left-color:var(--bear)}
+
+.verdict-body{font-size:11px;color:var(--text);line-height:1.7}
+.verdict-body b{color:var(--bright)}
+
+.verdict-levels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.vl-item{background:var(--s2);border:1px solid var(--border);border-radius:4px;padding:8px 10px}
+.vl-lbl{font-size:8px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.vl-val{font-size:13px;font-weight:700}
+
+.verdict-reasons{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.verdict-reasons-title{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.reason-item{display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:10px;color:var(--text);border-bottom:1px solid var(--border)}
+.reason-item:last-child{border-bottom:none}
+.reason-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;margin-top:3px}
+.dot-ok{background:var(--bull);box-shadow:0 0 4px var(--bull)}
+.dot-warn{background:var(--warn)}
+.dot-no{background:var(--bear);box-shadow:0 0 4px var(--bear)}
+
+/* Bias block */
+.bias-block{border-radius:6px;padding:16px 14px;margin-bottom:10px;border:1px solid;position:relative;overflow:hidden}
+.bias-block::before{content:'';position:absolute;top:-40px;right:-40px;width:120px;height:120px;border-radius:50%;opacity:0.06}
+.bias-block.bull{background:rgba(5,240,160,0.05);border-color:rgba(5,240,160,0.3)}
+.bias-block.bull::before{background:var(--bull)}
+.bias-block.bear{background:rgba(240,48,96,0.05);border-color:rgba(240,48,96,0.3)}
+.bias-block.bear::before{background:var(--bear)}
+.bias-block.neutral{background:rgba(240,192,48,0.05);border-color:rgba(240,192,48,0.3)}
+.bias-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.bias-label{font-family:'Bebas Neue',sans-serif;font-size:48px;line-height:1;letter-spacing:2px}
+.bull .bias-label{color:var(--bull);text-shadow:0 0 30px rgba(5,240,160,0.4)}
+.bear .bias-label{color:var(--bear);text-shadow:0 0 30px rgba(240,48,96,0.4)}
+.neutral .bias-label{color:var(--warn)}
+.bias-right{text-align:right}
+.conf-pct{font-family:'Bebas Neue',sans-serif;font-size:30px;line-height:1}
+.bull .conf-pct{color:var(--bull)}
+.bear .conf-pct{color:var(--bear)}
+.neutral .conf-pct{color:var(--warn)}
+.conf-track{width:80px;height:3px;background:var(--border);border-radius:2px;margin:6px 0 0 auto;overflow:hidden}
+.conf-fill{height:100%;border-radius:2px;transition:width .5s ease}
+.bull .conf-fill{background:var(--bull)}
+.bear .conf-fill{background:var(--bear)}
+.neutral .conf-fill{background:var(--warn)}
+.bias-sub{font-size:9px;letter-spacing:1px;color:var(--muted);margin-top:2px}
+.bias-note{font-size:11px;color:var(--text);line-height:1.6;padding-top:10px;border-top:1px solid var(--border)}
+
+.rr-warning{background:rgba(240,48,96,0.08);border:1px solid rgba(240,48,96,0.3);border-radius:5px;padding:10px 12px;font-size:11px;color:var(--bear);margin-bottom:10px;line-height:1.5}
+.rr-good{background:rgba(5,240,160,0.06);border:1px solid rgba(5,240,160,0.25);border-radius:5px;padding:10px 12px;font-size:11px;color:var(--bull);margin-bottom:10px;line-height:1.5}
+
+.chart-wrap{margin-bottom:10px;background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:10px 10px 6px}
+canvas{display:block;width:100%}
+
+.stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.stat-box{background:var(--s1);border:1px solid var(--border);border-radius:5px;padding:10px 8px;text-align:center}
+.stat-lbl{font-size:8px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.stat-val{font-size:14px;font-weight:700;color:var(--bright)}
+
+.card{background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:14px;margin-bottom:10px}
+.card-label{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+
+.signal-list{display:flex;flex-direction:column}
+.sig-item{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--border)}
+.sig-item:last-child{border-bottom:none}
+.sig-icon{font-size:13px;flex-shrink:0;margin-top:1px}
+.sig-text{font-size:11px;color:var(--text);line-height:1.5}
+.sig-text b{color:var(--bright)}
+
+.levels-list{display:flex;flex-direction:column}
+.lev-row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--border)}
+.lev-row:last-child{border-bottom:none}
+.lev-name{font-size:9px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+.lev-val{font-size:13px;font-weight:600}
+.lev-tag{font-size:8px;padding:2px 7px;border-radius:10px}
+.tag-supply{background:rgba(240,48,96,0.15);color:var(--bear)}
+.tag-demand{background:rgba(5,240,160,0.15);color:var(--bull)}
+.tag-mid{background:rgba(240,192,48,0.12);color:var(--warn)}
+.tag-cur{background:rgba(200,224,240,0.08);color:var(--bright)}
+
+.scalp-box{background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:14px;margin-bottom:10px}
+.scalp-title{font-size:9px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:12px}
+.scalp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.scalp-item{background:var(--s2);border:1px solid var(--border);border-radius:4px;padding:9px 10px}
+.scalp-item-lbl{font-size:8px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.scalp-item-val{font-size:15px;font-weight:700}
+
+.exhaust-wrap{margin-bottom:10px}
+.exhaust-bar-track{height:8px;background:var(--s2);border-radius:4px;overflow:hidden;margin-top:8px;border:1px solid var(--border)}
+.exhaust-fill{height:100%;border-radius:4px;transition:width .5s ease}
+.exhaust-label-row{display:flex;justify-content:space-between;margin-top:4px;font-size:9px;color:var(--muted)}
+
+.step-note{background:rgba(160,96,255,0.08);border:1px solid rgba(160,96,255,0.25);border-radius:5px;padding:10px 12px;font-size:10px;color:#c0a0ff;margin-bottom:10px;line-height:1.6}
+
+.trend-strength{background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:14px;margin-bottom:10px}
+.ts-bars{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.ts-row{display:flex;align-items:center;gap:8px}
+.ts-label{font-size:9px;color:var(--muted);width:80px;flex-shrink:0}
+.ts-track{flex:1;height:5px;background:var(--border);border-radius:3px;overflow:hidden}
+.ts-fill{height:100%;border-radius:3px;transition:width .5s ease}
+.ts-val{font-size:10px;font-weight:700;width:36px;text-align:right}
+
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.animate-in{animation:fadeUp .25s ease forwards}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="hdr">
+  <div>
+    <div class="logo">SYNTH<em>.</em>READ</div>
+    <div class="version">Live · MTF · Verdict · v6</div>
+  </div>
+  <div class="mode-toggle">
+    <button class="mode-btn active-scalp" id="btnScalp" onclick="setMode('scalp')">5C<br><span style="font-size:8px">SCALP</span></button>
+    <button class="mode-btn" id="btnBalanced" onclick="setMode('balanced')">10C<br><span style="font-size:8px">BALANCED</span></button>
+  </div>
+</div>
+
+<div class="mode-banner scalp-banner" id="modeBanner">
+  ⚡ <b>Scalp Mode — 5 candles.</b> Best for M1–M5. Quick burst reads and tight signals.
+</div>
+
+<div class="pills">
+  <div class="pill active" onclick="setInst(this,'R_75','VIX 75')">VX75</div>
+  <div class="pill" onclick="setInst(this,'R_10','VIX 10')">VX10</div>
+  <div class="pill" onclick="setInst(this,'1HZ100V','EGI1')">EGI1</div>
+  <div class="pill" onclick="setInst(this,'stpRNG','Step Index')">STEP</div>
+  <div class="pill" onclick="setInst(this,'frxXAUUSD','Gold XAU/USD')">XAU</div>
+  <div class="pill" onclick="setInst(this,'cryBTCUSD','Bitcoin BTC/USD')">BTC</div>
+</div>
+
+<div class="tf-row" id="tfRow"></div>
+
+<button class="fetch-btn" id="fetchBtn" onclick="fetchAndAnalyze()">
+  ⟳ &nbsp;FETCH &amp; ANALYZE
+</button>
+
+<div class="loading-wrap" id="loadingWrap">
+  <div class="loader"></div>
+  <div class="loading-text" id="loadingText">Connecting...</div>
+</div>
+
+<div class="error-box" id="errorBox"></div>
+
+<!-- Candle age timer -->
+<div class="age-bar" id="ageBar">
+  <div>
+    <div class="age-label">Data Age</div>
+    <div class="age-track"><div class="age-fill" id="ageFill"></div></div>
+  </div>
+  <div class="age-value" id="ageValue">0s</div>
+</div>
+
+<!-- MTF conflict -->
+<div class="mtf-banner" id="mtfBanner"></div>
+
+<!-- H1 bias lock -->
+<div class="h1-lock" id="h1Lock"></div>
+
+<!-- Candle preview -->
+<div class="candle-preview" id="candlePreview">
+  <div class="preview-title">FETCHED CANDLES <span>● LIVE</span></div>
+  <div class="preview-rows" id="previewRows"></div>
+</div>
+
+<div id="results">
+  <div id="resultModeBadge" class="result-mode-badge badge-scalp animate-in"></div>
+
+  <!-- FINAL VERDICT — top of results -->
+  <div id="verdictCard" class="verdict-card animate-in"></div>
+
+  <div class="chart-wrap animate-in">
+    <div class="card-label" style="margin-bottom:8px">PRICE STRUCTURE</div>
+    <canvas id="cv" height="140"></canvas>
+  </div>
+
+  <div id="rrBox" class="animate-in"></div>
+
+  <div id="biasBlock" class="bias-block animate-in">
+    <div class="bias-top">
+      <div>
+        <div id="biasLbl" class="bias-label">—</div>
+        <div class="bias-sub" id="biasSub"></div>
+      </div>
+      <div class="bias-right">
+        <div id="confPct" class="conf-pct">0%</div>
+        <div class="bias-sub">CONFIDENCE</div>
+        <div class="conf-track"><div id="confFill" class="conf-fill" style="width:0%"></div></div>
+      </div>
+    </div>
+    <div id="biasNote" class="bias-note"></div>
+  </div>
+
+  <div id="stepNote" class="step-note" style="display:none">
+    ⬡ <b>Step Index detected.</b> Fixed 0.1-pip steps — focus on consecutive direction and compression runs.
+  </div>
+
+  <div class="trend-strength animate-in" id="trendStrength" style="display:none">
+    <div class="card-label">TREND STRENGTH BREAKDOWN</div>
+    <div class="ts-bars" id="tsBars"></div>
+  </div>
+
+  <div class="card exhaust-wrap animate-in">
+    <div class="card-label">MOMENTUM EXHAUSTION</div>
+    <div style="font-size:10px;color:var(--text)" id="exhaustText"></div>
+    <div class="exhaust-bar-track"><div class="exhaust-fill" id="exhaustFill"></div></div>
+    <div class="exhaust-label-row"><span>FRESH</span><span>CAUTION</span><span>EXHAUSTED</span></div>
+  </div>
+
+  <div class="stats-row animate-in">
+    <div class="stat-box"><div class="stat-lbl">Structure</div><div class="stat-val" id="statStruct">—</div></div>
+    <div class="stat-box"><div class="stat-lbl">Avg Range</div><div class="stat-val" id="statATR">—</div></div>
+    <div class="stat-box"><div class="stat-lbl">Last Body%</div><div class="stat-val" id="statBody">—</div></div>
+  </div>
+
+  <div class="card animate-in">
+    <div class="card-label">SIGNALS DETECTED</div>
+    <div class="signal-list" id="sigList"></div>
+  </div>
+
+  <div class="card animate-in">
+    <div class="card-label">KEY LEVELS</div>
+    <div class="levels-list" id="levList"></div>
+  </div>
+
+  <div class="scalp-box animate-in">
+    <div class="scalp-title" id="scalpTitle">Scalp Setup — Short Burst</div>
+    <div class="scalp-grid" id="scalpGrid"></div>
+  </div>
+</div>
+
+</div>
+<script>
+// ─── STATE ────────────────────────────────────────────
+let inst='R_75', instFull='VIX 75', tf='M5', mode='scalp', isStep=false;
+let lastFetchTime=0, ageTimer=null;
+let h1Result=null, shortResult=null;
+
+const TF_SCALP=['M1','M5','M15'];
+const TF_BALANCED=['M5','M15','M30','H1','H4'];
+const GRAN={M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400};
+const APP_ID=1089;
+
+function buildTFRow(){
+  const tfs=mode==='scalp'?TF_SCALP:TF_BALANCED;
+  if(!tfs.includes(tf)) tf=tfs[0];
+  document.getElementById('tfRow').innerHTML=tfs.map(t=>
+    `<div class="tf-btn${t===tf?' active':''}" onclick="setTF(this,'${t}')">${t}</div>`).join('');
+}
+
+function setMode(m){
+  mode=m;
+  const bS=document.getElementById('btnScalp'),bB=document.getElementById('btnBalanced');
+  const banner=document.getElementById('modeBanner'),fb=document.getElementById('fetchBtn');
+  if(m==='scalp'){
+    bS.className='mode-btn active-scalp';bB.className='mode-btn';
+    banner.className='mode-banner scalp-banner';
+    banner.innerHTML='⚡ <b>Scalp Mode — 5 candles.</b> Best for M1–M5. Quick burst reads and tight signals.';
+    fb.className='fetch-btn';tf='M5';
+  } else {
+    bB.className='mode-btn active-balanced';bS.className='mode-btn';
+    banner.className='mode-banner balanced-banner';
+    banner.innerHTML='⚖️ <b>Balanced Mode — 10 candles.</b> Best for M15–H1. Deeper structure and trend reads.';
+    fb.className='fetch-btn balanced-fetch';tf='M15';
+  }
+  buildTFRow();
+  resetUI();
+}
+
+function setInst(el,code,full){
+  document.querySelectorAll('.pill').forEach(p=>p.classList.remove('active','step-active'));
+  isStep=(code==='stpRNG');
+  el.classList.add(isStep?'step-active':'active');
+  inst=code;instFull=full;
+}
+
+function setTF(el,t){
+  document.querySelectorAll('.tf-btn').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active');tf=t;
+}
+
+function resetUI(){
+  document.getElementById('results').style.display='none';
+  document.getElementById('candlePreview').style.display='none';
+  document.getElementById('errorBox').style.display='none';
+  document.getElementById('mtfBanner').style.display='none';
+  document.getElementById('h1Lock').style.display='none';
+  document.getElementById('ageBar').classList.remove('show');
+  h1Result=null;shortResult=null;
+  if(ageTimer){clearInterval(ageTimer);ageTimer=null;}
+}
+
+function showLoading(msg){
+  document.getElementById('loadingWrap').classList.add('show');
+  document.getElementById('loadingText').textContent=msg;
+  document.getElementById('errorBox').style.display='none';
+  document.getElementById('fetchBtn').disabled=true;
+}
+
+function hideLoading(){
+  document.getElementById('loadingWrap').classList.remove('show');
+  document.getElementById('fetchBtn').disabled=false;
+}
+
+function showError(msg){
+  hideLoading();
+  const eb=document.getElementById('errorBox');
+  eb.innerHTML=msg;eb.style.display='block';
+}
+
+// ─── CANDLE AGE TIMER ─────────────────────────────────
+function startAgeTimer(){
+  lastFetchTime=Date.now();
+  const bar=document.getElementById('ageBar');
+  bar.classList.add('show');
+  const periodMs=GRAN[tf]*1000;
+  if(ageTimer) clearInterval(ageTimer);
+  ageTimer=setInterval(()=>{
+    const age=Date.now()-lastFetchTime;
+    const ageSec=Math.floor(age/1000);
+    const pct=Math.min(100,(age/periodMs)*100);
+    const el=document.getElementById('ageValue');
+    const fill=document.getElementById('ageFill');
+    let cls,col;
+    if(pct<50){cls='age-fresh';col='var(--bull)';}
+    else if(pct<80){cls='age-warn';col='var(--warn)';}
+    else{cls='age-stale';col='var(--bear)';}
+    el.className='age-value '+cls;
+    el.textContent=ageSec<60?ageSec+'s':(Math.floor(ageSec/60))+'m'+(ageSec%60)+'s';
+    fill.style.width=pct+'%';
+    fill.style.background=col;
+    if(pct>=100){
+      el.textContent='STALE — RE-FETCH';
+      el.className='age-value age-stale';
+    }
+  },1000);
+}
+
+// ─── WEBSOCKET FETCH ──────────────────────────────────
+function fetchCandles(symbol,granularity,count){
+  return new Promise((resolve,reject)=>{
+    let ws;
+    try{ ws=new WebSocket(`wss://ws.binaryws.com/websockets/v3?app_id=${APP_ID}`); }
+    catch(e){ reject('WebSocket not supported. Open from published URL.'); return; }
+    const timer=setTimeout(()=>{ try{ws.close();}catch(e){} reject('Connection timed out. Check internet.'); },12000);
+    ws.onopen=()=>{
+      ws.send(JSON.stringify({ticks_history:symbol,style:'candles',granularity:granularity,count:count,end:'latest',adjust_start_time:1}));
+    };
+    ws.onmessage=(e)=>{
+      clearTimeout(timer);
+      let data;
+      try{data=JSON.parse(e.data);}catch(ex){reject('Bad response from server.');ws.close();return;}
+      if(data.error){reject('Deriv: '+data.error.message);ws.close();return;}
+      if(data.msg_type==='candles'){
+        ws.close();
+        const raw=data.candles||[];
+        const nowSec=Math.floor(Date.now()/1000);
+        const closed=raw.filter(c=>(nowSec-c.epoch)>=granularity);
+        resolve(closed.map(c=>({o:parseFloat(c.open),h:parseFloat(c.high),l:parseFloat(c.low),c:parseFloat(c.close),epoch:c.epoch})));
+      }
+    };
+    ws.onerror=()=>{clearTimeout(timer);reject('Connection failed. Check internet.');};
+    ws.onclose=()=>{clearTimeout(timer);};
+  });
+}
+
+async function fetchAndAnalyze(){
+  resetUI();
+  const need=mode==='scalp'?5:10;
+  const gran=GRAN[tf];
+  showLoading('Fetching live candles...');
+
+  try{
+    // Fetch primary TF and H1 simultaneously
+    showLoading('Fetching '+tf+' candles + H1 bias...');
+    const [primaryRaw, h1Raw] = await Promise.all([
+      fetchCandles(inst, gran, need+3),
+      fetchCandles(inst, GRAN['H1'], 8)
+    ]);
+
+    const primarySlice = primaryRaw.slice(-need);
+    if(primarySlice.length<(mode==='scalp'?3:5)){
+      showError('Not enough closed candles. Try M5 or M15 and retry.');
+      return;
+    }
+
+    // Also fetch 10-candle version of same TF for MTF conflict check
+    let tenCandles=null;
+    if(mode==='scalp' && need===5){
+      try{
+        const tenRaw=await fetchCandles(inst,gran,13);
+        const tenSlice=tenRaw.slice(-10);
+        if(tenSlice.length>=5) tenCandles=tenSlice;
+      }catch(e){ /* optional, skip if fails */ }
+    }
+
+    hideLoading();
+    startAgeTimer();
+
+    // Run engines
+    shortResult=engine(primarySlice);
+    h1Result=engine(h1Raw.slice(-8));
+    const tenResult=tenCandles?engine(tenCandles):null;
+
+    showPreview(primarySlice);
+    showH1Lock(h1Result);
+    showMTFBanner(shortResult, tenResult, h1Result);
+    renderResults(shortResult, primarySlice, h1Result, tenResult);
+
+  } catch(err){
+    showError(typeof err==='string'?err:'Fetch failed. Check internet and try again.');
+  }
+}
+
+function showPreview(cc){
+  const dp=getDP(cc), fmt=v=>v.toFixed(dp);
+  document.getElementById('candlePreview').style.display='block';
+  let html=`<div class="preview-row" style="margin-bottom:4px">
+    <div></div>
+    <div style="color:var(--muted);font-size:9px;text-align:center">O</div>
+    <div style="color:var(--muted);font-size:9px;text-align:center">H</div>
+    <div style="color:var(--muted);font-size:9px;text-align:center">L</div>
+    <div style="color:var(--muted);font-size:9px;text-align:center">C</div>
+  </div>`;
+  cc.forEach((c,i)=>{
+    const bull=c.c>=c.o,cl=bull?'pr-bull':'pr-bear';
+    html+=`<div class="preview-row"><div class="pr-num">${i+1}</div><div class="${cl}">${fmt(c.o)}</div><div class="pr-h">${fmt(c.h)}</div><div class="pr-l">${fmt(c.l)}</div><div class="${cl}">${fmt(c.c)}</div></div>`;
+  });
+  document.getElementById('previewRows').innerHTML=html;
+}
+
+function showH1Lock(h1r){
+  const el=document.getElementById('h1Lock');
+  el.style.display='block';
+  if(h1r.bias==='LONG'){
+    el.className='h1-lock h1-bull';
+    el.innerHTML='📈 <b>H1 Bias: BULLISH</b> — Only take LONG signals on '+tf+'. Ignore any SHORT signals from the analyzer.';
+  } else if(h1r.bias==='SHORT'){
+    el.className='h1-lock h1-bear';
+    el.innerHTML='📉 <b>H1 Bias: BEARISH</b> — Only take SHORT signals on '+tf+'. Ignore any LONG signals from the analyzer.';
+  } else {
+    el.className='h1-lock h1-neutral';
+    el.innerHTML='↔️ <b>H1 Bias: NEUTRAL</b> — H1 has no clear direction. Be extra selective, reduce position size.';
+  }
+}
+
+function showMTFBanner(shortR, tenR, h1R){
+  const el=document.getElementById('mtfBanner');
+  if(!tenR){ el.style.display='none'; return; }
+  el.style.display='block';
+  const agree=shortR.bias===tenR.bias;
+  const h1Agree=h1R.bias===shortR.bias||h1R.bias==='WAIT';
+  if(agree && h1Agree){
+    el.className='mtf-banner mtf-agree';
+    el.innerHTML=`<div class="mtf-title">✓ Multi-Timeframe Confirmed</div>5-candle and 10-candle ${tf} both say <b>${shortR.bias}</b>. H1 agrees. All timeframes aligned — this is a cleaner setup.`;
+  } else if(agree && !h1Agree){
+    el.className='mtf-banner mtf-conflict';
+    el.innerHTML=`<div class="mtf-title">⚠ Partial Conflict</div>5C and 10C both say <b>${shortR.bias}</b> but H1 says <b>${h1R.bias}</b>. You are trading against the bigger trend. Reduce size or wait for H1 to align.`;
+  } else {
+    el.className='mtf-banner mtf-conflict';
+    el.innerHTML=`<div class="mtf-title">⚠ Timeframe Conflict Detected</div>5-candle says <b>${shortR.bias}</b> but 10-candle says <b>${tenR.bias}</b>. These timeframes disagree — <b>stay out</b>. Wait for both to align before entering.`;
+  }
+}
+
+// ─── ENGINE ───────────────────────────────────────────
+function getDP(cc){ return Math.max(...cc.map(c=>{const s=c.c.toString().split('.')[1];return s?s.length:0;})); }
+
+function engine(cc){
+  const n=cc.length, last=cc[n-1], prev=n>=2?cc[n-2]:null;
+  const allH=cc.map(c=>c.h), allL=cc.map(c=>c.l);
+  const trs=cc.map((c,i)=>i===0?c.h-c.l:Math.max(c.h-c.l,Math.abs(c.h-cc[i-1].c),Math.abs(c.l-cc[i-1].c)));
+  const atr=trs.reduce((a,b)=>a+b,0)/n;
+  const recentATR=trs.slice(-3).reduce((a,b)=>a+b,0)/Math.min(3,n);
+  const dp=getDP(cc), fmt=v=>v.toFixed(dp);
+
+  const swH=[],swL=[];
+  for(let i=1;i<n-1;i++){
+    if(cc[i].h>cc[i-1].h&&cc[i].h>cc[i+1].h) swH.push(cc[i].h);
+    if(cc[i].l<cc[i-1].l&&cc[i].l<cc[i+1].l) swL.push(cc[i].l);
+  }
+  let structure='ranging';
+  if(swH.length>=2&&swL.length>=2){
+    const hh=swH[swH.length-1]>swH[swH.length-2],hl=swL[swL.length-1]>swL[swL.length-2];
+    const lh=swH[swH.length-1]<swH[swH.length-2],ll=swL[swL.length-1]<swL[swL.length-2];
+    if(hh&&hl) structure='bullish';else if(lh&&ll) structure='bearish';
+  } else {
+    structure=last.c>cc[0].c*1.0005?'bullish':last.c<cc[0].c*0.9995?'bearish':'ranging';
+  }
+
+  const bullC=cc.filter(c=>c.c>c.o).length,bearC=cc.filter(c=>c.c<c.o).length;
+  const swingHigh=Math.max(...allH),swingLow=Math.min(...allL),fullRange=swingHigh-swingLow||1;
+
+  let bos=null;
+  if(n>=3){
+    const ph=Math.max(...allH.slice(0,n-1)),pl=Math.min(...allL.slice(0,n-1));
+    if(last.c>ph) bos='bull';else if(last.c<pl) bos='bear';
+  }
+
+  const body=Math.abs(last.c-last.o),rng=last.h-last.l||0.0001;
+  const topWick=last.h-Math.max(last.c,last.o),botWick=Math.min(last.c,last.o)-last.l;
+  const bodyPct=Math.round((body/rng)*100),isBullLast=last.c>last.o;
+  const bullEngulf=prev&&last.c>last.o&&prev.c<prev.o&&last.c>=prev.o&&last.o<=prev.c;
+  const bearEngulf=prev&&last.c<last.o&&prev.c>prev.o&&last.c<=prev.o&&last.o>=prev.c;
+  const bullPin=!isStep&&botWick>body*1.8&&botWick>topWick;
+  const bearPin=!isStep&&topWick>body*1.8&&topWick>botWick;
+  const momBull=isBullLast&&bodyPct>=65,momBear=!isBullLast&&bodyPct>=65;
+  const doji=bodyPct<15&&!isStep;
+
+  let consec=1;const consecDir=isBullLast?'bull':'bear';
+  for(let i=n-2;i>=0;i--){if((cc[i].c>cc[i].o)===isBullLast)consec++;else break;}
+
+  const rangeRatio=(last.h-last.l)/(atr||1);
+  const isExpanding=rangeRatio>1.3,isContracting=rangeRatio<0.6;
+
+  let stepRun=0,stepDir='';
+  if(isStep){
+    stepDir=last.c>last.o?'up':'down';
+    for(let i=n-1;i>=0;i--){if((cc[i].c>cc[i].o)===(last.c>last.o))stepRun++;else break;}
+  }
+
+  const deltas=cc.map(c=>{const r=c.h-c.l||1;return((c.c-c.l)/r-0.5)*2;});
+  const recentDelta=deltas.slice(-3).reduce((a,b)=>a+b,0);
+  const pricePos=(last.c-swingLow)/fullRange;
+
+  let exhaustPct=0;
+  exhaustPct+=Math.min(40,consec*(mode==='balanced'?6:10));
+  exhaustPct+=Math.min(20,bodyPct*0.2);
+  if(pricePos>0.8&&consecDir==='bull') exhaustPct+=25;
+  if(pricePos<0.2&&consecDir==='bear') exhaustPct+=25;
+  if(isStep&&stepRun>=4) exhaustPct+=20;
+  exhaustPct=Math.min(98,exhaustPct);
+
+  const roomAbove=swingHigh-last.c;
+  let slDist,tp1Dist,tp2Dist;
+  if(mode==='scalp'){
+    slDist=isStep?recentATR*0.6:recentATR*0.75;
+    tp1Dist=Math.min(roomAbove*0.6,recentATR*1.5);
+    tp2Dist=Math.min(roomAbove*0.88,recentATR*2.5);
+  } else {
+    slDist=recentATR*0.8;
+    tp1Dist=Math.min(roomAbove*0.55,recentATR*2.0);
+    tp2Dist=Math.min(roomAbove*0.85,recentATR*3.5);
+  }
+  slDist=Math.max(slDist,atr*0.3);
+  tp1Dist=Math.max(tp1Dist,atr*0.8);
+  tp2Dist=Math.max(tp2Dist,atr*1.5);
+
+  const rrRatio=tp1Dist/slDist,rrGood=rrRatio>=1.5,rrStr=rrRatio.toFixed(1);
+  const entry=last.c;
+  const scalp={entry,slL:entry-slDist,tp1L:entry+tp1Dist,tp2L:entry+tp2Dist,slS:entry+slDist,tp1S:entry-tp1Dist,tp2S:entry-tp2Dist};
+
+  let bull=0,bear=0;const sigs=[];
+  if(structure==='bullish') bull+=mode==='balanced'?3:2;
+  if(structure==='bearish') bear+=mode==='balanced'?3:2;
+  if(bos==='bull'){bull+=3;sigs.push({t:'bull',txt:'<b>Bullish BOS</b> — closed above prior range high.'});}
+  if(bos==='bear'){bear+=3;sigs.push({t:'bear',txt:'<b>Bearish BOS</b> — closed below prior range low.'});}
+  if(bullEngulf){bull+=2.5;sigs.push({t:'bull',txt:'<b>Bullish engulfing</b> — buyers absorbed prior bearish candle.'});}
+  if(bearEngulf){bear+=2.5;sigs.push({t:'bear',txt:'<b>Bearish engulfing</b> — sellers absorbed prior bullish candle.'});}
+  if(bullPin){bull+=2;sigs.push({t:'bull',txt:'<b>Bullish pin bar</b> — strong rejection of lower prices.'});}
+  if(bearPin){bear+=2;sigs.push({t:'bear',txt:'<b>Bearish pin bar</b> — sellers rejecting highs hard.'});}
+  if(momBull&&!bullEngulf){bull+=1.5;sigs.push({t:'bull',txt:`<b>Momentum candle</b> — ${bodyPct}% body. Buyers pushing hard.`});}
+  if(momBear&&!bearEngulf){bear+=1.5;sigs.push({t:'bear',txt:`<b>Momentum candle</b> — ${bodyPct}% body. Sellers driving down.`});}
+  if(doji) sigs.push({t:'warn',txt:'<b>Doji</b> — indecision. Wait for next candle.'});
+
+  if(consec>=3&&exhaustPct>60){
+    sigs.push({t:'warn',txt:`<b>${consec} consecutive ${consecDir==='bull'?'▲':'▼'} candles</b> — exhaustion building. Pullback risk.`});
+    if(consecDir==='bull')bear+=1;else bull+=1;
+  } else if(consec>=2){
+    sigs.push({t:consecDir,txt:`<b>${consec} candles same direction</b> — momentum ${consecDir==='bull'?'upward':'downward'}.`});
+    if(consecDir==='bull')bull+=1;else bear+=1;
+  }
+
+  if(isExpanding) sigs.push({t:isBullLast?'bull':'bear',txt:`<b>Range expanding</b> — ${(rangeRatio*100-100).toFixed(0)}% wider than avg.`});
+  if(isContracting) sigs.push({t:'warn',txt:'<b>Range contracting</b> — compression. Breakout incoming.'});
+  if(recentDelta>0.5){bull+=0.5;sigs.push({t:'bull',txt:'<b>Order flow positive</b> — closes near highs.'});}
+  if(recentDelta<-0.5){bear+=0.5;sigs.push({t:'bear',txt:'<b>Order flow negative</b> — closes near lows.'});}
+
+  if(mode==='balanced'){
+    const mid=swingLow+fullRange*0.5;
+    if(last.c>mid&&structure==='bullish'){bull+=1;sigs.push({t:'bull',txt:'<b>Above midpoint</b> — bulls holding upper half.'});}
+    if(last.c<mid&&structure==='bearish'){bear+=1;sigs.push({t:'bear',txt:'<b>Below midpoint</b> — bears holding lower half.'});}
+    if(structure==='bullish'&&bullC/n>=0.6){bull+=1;sigs.push({t:'bull',txt:`<b>Trend consistency</b> — ${bullC}/${n} candles bullish.`});}
+    if(structure==='bearish'&&bearC/n>=0.6){bear+=1;sigs.push({t:'bear',txt:`<b>Trend consistency</b> — ${bearC}/${n} candles bearish.`});}
+  }
+
+  const pp=(pricePos*100).toFixed(0);
+  if(pricePos>0.80){bear+=1;sigs.push({t:'bear',txt:`Price at <b>${pp}% of range</b> — near supply. Avoid new longs.`});}
+  else if(pricePos>0.60) sigs.push({t:'warn',txt:`Price at <b>${pp}% of range</b> — upper half. Longs: TP1 only.`});
+  else if(pricePos>=0.40) sigs.push({t:'warn',txt:`Price at <b>${pp}% of range</b> — mid range. TP1 primary target.`});
+  else if(pricePos>=0.20){bull+=0.5;sigs.push({t:'bull',txt:`Price at <b>${pp}% of range</b> — lower half. Good room above.`});}
+  else{bull+=1;sigs.push({t:'bull',txt:`Price at <b>${pp}% of range</b> — near demand. Ideal for longs.`});}
+
+  if(!rrGood) sigs.push({t:'warn',txt:`<b>R:R ${rrStr}:1</b> — below 1.5. Wait for better entry.`});
+
+  if(isStep){
+    sigs.unshift({t:stepDir==='up'?'bull':'bear',txt:`<b>Step Index:</b> ${stepRun} consecutive ${stepDir} steps. ${stepRun>=4?'Exhausting.':'In motion.'}`});
+    if(stepRun>=4){if(stepDir==='up')bear+=1.5;else bull+=1.5;}
+  }
+
+  let bias,conf;const total=bull+bear;
+  if(bull>bear){bias='LONG';conf=total>0?Math.min(94,Math.round((bull/total)*100)):50;}
+  else if(bear>bull){bias='SHORT';conf=total>0?Math.min(94,Math.round((bear/total)*100)):50;}
+  else{bias='WAIT';conf=50;}
+
+  // Trend strength scores
+  const structureScore=structure==='bullish'?80:structure==='bearish'?20:50;
+  const bosScore=bos?85:45;
+  const flowScore=Math.max(bullC,bearC)/n*100|0;
+  const energyScore=100-exhaustPct|0;
+
+  return{bias,conf,structure,bos,sigs,atr,bodyPct,consec,consecDir,
+    exhaustPct,pricePos,dp,fmt,stepRun,stepDir,rrRatio,rrGood,rrStr,
+    bullC,bearC,n,structureScore,bosScore,flowScore,energyScore,
+    levels:{hi:swingHigh,lo:swingLow,mid:swingLow+fullRange*0.5,cur:last.c},
+    scalp};
+}
+
+// ─── FINAL VERDICT ENGINE ─────────────────────────────
+function buildVerdict(r, h1r, tenR){
+  const fmt=r.fmt;
+  const isL=r.bias==='LONG', isS=r.bias==='SHORT';
+  const lv=r.levels, sc=r.scalp;
+
+  // Collect all check results
+  const checks=[];
+  let passCount=0, failCount=0, warnCount=0;
+
+  // 1. Structure
+  const structOk=r.structureScore>=70;
+  checks.push({ok:structOk?'ok':r.structureScore>=50?'warn':'no', text:`Structure: <b>${r.structure.toUpperCase()}</b> (${r.structureScore}%) — ${structOk?'confirmed':'unclear, needs more candles'}`});
+  if(structOk) passCount++;else if(r.structureScore>=50) warnCount++;else failCount++;
+
+  // 2. BOS
+  const bosOk=r.bosScore>=70;
+  checks.push({ok:bosOk?'ok':r.bosScore>=50?'warn':'no', text:`BOS: <b>${r.bos?r.bos.toUpperCase()+' CONFIRMED':'Not detected'}</b> — ${bosOk?'price broke a key level':'no structural break yet'}`});
+  if(bosOk) passCount++;else if(r.bosScore>=50) warnCount++;else failCount++;
+
+  // 3. Confidence
+  const confOk=r.conf>=75;
+  checks.push({ok:confOk?'ok':r.conf>=65?'warn':'no', text:`Signal confidence: <b>${r.conf}%</b> — ${confOk?'strong':'marginal, use caution'}`});
+  if(confOk) passCount++;else if(r.conf>=65) warnCount++;else failCount++;
+
+  // 4. R:R
+  checks.push({ok:r.rrGood?'ok':'no', text:`R:R ratio: <b>${r.rrStr}:1</b> — ${r.rrGood?'acceptable, entry makes sense':'too low, risk not justified'}`});
+  if(r.rrGood) passCount++;else failCount++;
+
+  // 5. Exhaustion
+  const exOk=r.exhaustPct<60;
+  checks.push({ok:exOk?'ok':r.exhaustPct<80?'warn':'no', text:`Momentum exhaustion: <b>${r.exhaustPct<40?'Fresh':r.exhaustPct<70?'Building':'High'}</b> (${r.exhaustPct}%) — ${exOk?'move has room to continue':'caution, may be running out of steam'}`});
+  if(exOk) passCount++;else if(r.exhaustPct<80) warnCount++;else failCount++;
+
+  // 6. Price position vs direction
+  let posOk=false,posWarn=false;
+  if(isL && r.pricePos<0.6){posOk=true;}
+  else if(isS && r.pricePos>0.4){posOk=true;}
+  else if(isL && r.pricePos<0.8){posWarn=true;}
+  else if(isS && r.pricePos>0.2){posWarn=true;}
+  const pp=(r.pricePos*100).toFixed(0);
+  checks.push({ok:posOk?'ok':posWarn?'warn':'no', text:`Price position: <b>${pp}% of range</b> — ${posOk?'good position for this trade direction':posWarn?'marginal position, TP1 only':'poor entry zone for this direction'}`});
+  if(posOk) passCount++;else if(posWarn) warnCount++;else failCount++;
+
+  // 7. H1 alignment
+  const h1Ok=h1r.bias===r.bias||h1r.bias==='WAIT';
+  const h1Conflict=h1r.bias!=='WAIT'&&h1r.bias!==r.bias;
+  checks.push({ok:h1Ok?'ok':h1Conflict?'no':'warn', text:`H1 alignment: <b>${h1r.bias==='WAIT'?'Neutral':h1r.bias}</b> — ${h1Ok?'higher timeframe supports this direction':h1Conflict?'H1 is going opposite direction — counter-trend trade':'H1 unclear'}`});
+  if(h1Ok) passCount++;else if(!h1Conflict) warnCount++;else failCount++;
+
+  // 8. MTF conflict (if 10C available)
+  if(tenR){
+    const mtfOk=tenR.bias===r.bias;
+    checks.push({ok:mtfOk?'ok':'no', text:`5C vs 10C: <b>${mtfOk?'Both agree — '+r.bias:'Conflict: 5C='+r.bias+' vs 10C='+tenR.bias}</b> — ${mtfOk?'both reads aligned':'timeframes disagree, high risk'}`});
+    if(mtfOk) passCount++;else failCount++;
+  }
+
+  // ── DETERMINE VERDICT ──
+  let verdictType, verdictTitle, verdictIcon, action, bodyText, pullbackPrice=null;
+
+  // Hard blockers
+  const hardFail = failCount >= 3 || h1Conflict || (!r.rrGood) || (r.exhaustPct >= 80);
+  const softWarn = warnCount >= 3 || (!structOk && !bosOk);
+
+  // Check if waiting for pullback makes sense
+  const needsPullback = r.bias !== 'WAIT' && (r.pricePos > 0.7 && isL || r.pricePos < 0.3 && isS || !r.rrGood);
+  if(isL) pullbackPrice = fmt(lv.lo + (lv.hi - lv.lo) * 0.35);
+  if(isS) pullbackPrice = fmt(lv.lo + (lv.hi - lv.lo) * 0.65);
+
+  if(r.bias==='WAIT' || (failCount>=2 && !bosOk && !structOk)){
+    verdictType='wait';verdictTitle='WAIT — NO TRADE';verdictIcon='⏸';
+    action='Do not enter. Market has no confirmed direction yet.';
+    bodyText=`Structure is ${r.structure} and no BOS has fired. The signals are too mixed to justify a position. Wait for a strong candle to close above ${fmt(lv.hi)} for a LONG setup, or below ${fmt(lv.lo)} for a SHORT setup, then re-fetch.`;
+  } else if(hardFail){
+    verdictType='wait';verdictTitle='WAIT — CONDITIONS NOT MET';verdictIcon='⚠';
+    if(h1Conflict){
+      action=`Do not enter. H1 says ${h1r.bias} but ${tf} says ${r.bias} — you are trading against the bigger trend.`;
+      bodyText=`Counter-trend trades on synthetics have a high failure rate. Wait for H1 to flip to ${r.bias === 'LONG' ? 'bullish' : 'bearish'} before taking this direction on ${tf}. Re-fetch in a few candles.`;
+    } else if(!r.rrGood){
+      action=`Do not enter at current price. R:R is ${r.rrStr}:1 — not worth the risk.`;
+      bodyText=`Price is too close to ${isL?'supply at '+fmt(lv.hi):'demand at '+fmt(lv.lo)} to justify entry here. Wait for a pullback to ${pullbackPrice} where the R:R improves. At that level your TP1 will have more room and your stop will be tighter relative to reward.`;
+    } else if(r.exhaustPct>=80){
+      action='Do not enter. Momentum is exhausted — the move is likely done.';
+      bodyText=`${r.consec} consecutive ${r.consecDir === 'bull' ? 'bullish' : 'bearish'} candles with high exhaustion means you are buying or selling at the end of a move, not the beginning. Wait for a full pullback and a new setup to form before entering.`;
+    } else {
+      action='Too many conditions failing. Sit out this setup.';
+      bodyText=`${failCount} key conditions failed. The setup does not have enough going for it. Wait for structure and BOS to both confirm, and for price to be in a better position relative to the S/D zones.`;
+    }
+  } else if(needsPullback && !hardFail){
+    verdictType='wait';verdictTitle='WAIT — PULLBACK FIRST';verdictIcon='🎯';
+    action=`Signal is ${r.bias} but entry here is not ideal. Wait for price to pull back to ${pullbackPrice}.`;
+    bodyText=`The ${r.bias} direction is supported by the signals, but entering at the current price of ${fmt(lv.cur)} ${isL?'puts you too close to supply at '+fmt(lv.hi):'puts you too close to demand at '+fmt(lv.lo)}. Wait for price to retrace to the ${isL?'demand':'supply'} area around ${pullbackPrice}. At that level the R:R improves significantly and exhaustion will reset. When price reaches ${pullbackPrice}, re-fetch and check the signals again before entering.`;
+  } else if(passCount>=5 && !softWarn){
+    verdictType='go';verdictTitle='ENTER NOW';verdictIcon='✅';
+    action=`${r.bias} at current price ${fmt(lv.cur)}. Set SL at ${fmt(isL?sc.slL:sc.slS)}, TP1 at ${fmt(isL?sc.tp1L:sc.tp1S)}.`;
+    bodyText=`${passCount} of ${checks.length} conditions passed. Structure is ${r.structure}, ${r.bos?'BOS confirmed, ':''}confidence at ${r.conf}%, R:R at ${r.rrStr}:1, and H1 ${h1r.bias==='WAIT'?'is neutral':'agrees'}. This is a quality setup. Open two trades — Trade 1 TP at ${fmt(isL?sc.tp1L:sc.tp1S)}, Trade 2 TP at ${fmt(isL?sc.tp2L:sc.tp2S)}. Move Trade 2 SL to entry once Trade 1 closes.`;
+  } else {
+    verdictType='wait';verdictTitle='PROCEED WITH CAUTION';verdictIcon='🔶';
+    action=`${r.bias} signal is present but setup is not fully clean. If you enter, target TP1 only.`;
+    bodyText=`${passCount} conditions passed, ${warnCount} are marginal, ${failCount} failed. The ${r.bias} bias is there but some conditions are weak. If you decide to enter at ${fmt(lv.cur)}, use a smaller size than normal, target TP1 at ${fmt(isL?sc.tp1L:sc.tp1S)} only, and do not hold for TP2. Stop at ${fmt(isL?sc.slL:sc.slS)}.`;
+  }
+
+  return{verdictType,verdictTitle,verdictIcon,action,bodyText,checks,passCount,warnCount,failCount,pullbackPrice};
+}
+
+// ─── RENDER ───────────────────────────────────────────
+function renderResults(r,cc,h1r,tenR){
+  document.getElementById('results').style.display='block';
+  const cls=r.bias==='LONG'?'bull':r.bias==='SHORT'?'bear':'neutral';
+  const col=cls==='bull'?'var(--bull)':cls==='bear'?'var(--bear)':'var(--warn)';
+
+  const badge=document.getElementById('resultModeBadge');
+  badge.className=`result-mode-badge ${mode==='scalp'?'badge-scalp':'badge-balanced'} animate-in`;
+  badge.textContent=mode==='scalp'?`⚡ Scalp · ${r.n}C · ${tf}`:`⚖️ Balanced · ${r.n}C · ${tf}`;
+
+  // Build and render verdict
+  const v=buildVerdict(r,h1r,tenR);
+  const vcol=v.verdictType==='go'?'var(--bull)':v.verdictType==='wait'&&v.verdictTitle==='ENTER NOW'?'var(--bull)':v.verdictType==='wait'?'var(--warn)':'var(--bear)';
+  const vc=document.getElementById('verdictCard');
+  vc.className=`verdict-card ${v.verdictType} animate-in`;
+  vc.innerHTML=`
+    <div class="verdict-header">
+      <div class="verdict-icon">${v.verdictIcon}</div>
+      <div class="verdict-title">${v.verdictTitle}</div>
+    </div>
+    <div class="verdict-action">${v.action}</div>
+    <div class="verdict-body">${v.bodyText}</div>
+    <div class="verdict-reasons">
+      <div class="verdict-reasons-title">Why — Checklist</div>
+      ${v.checks.map(c=>`<div class="reason-item"><div class="reason-dot dot-${c.ok}"></div><div>${c.text}</div></div>`).join('')}
+    </div>`;
+
+  // R:R box
+  document.getElementById('rrBox').innerHTML=r.rrGood
+    ?`<div class="rr-good animate-in">✓ R:R is <b>${r.rrStr}:1</b> — acceptable. ${r.rrRatio>=2?'Room for TP1 and TP2.':'Target TP1 primarily.'}</div>`
+    :`<div class="rr-warning animate-in">⚠ R:R is only <b>${r.rrStr}:1</b> — below 1.5. Entry position needs to improve.</div>`;
+
+  // Bias block
+  const bb=document.getElementById('biasBlock');
+  bb.className=`bias-block ${cls} animate-in`;
+  document.getElementById('biasLbl').textContent=r.bias;
+  document.getElementById('biasSub').textContent=`${instFull} · ${tf} · LIVE`;
+  document.getElementById('confPct').textContent=r.conf+'%';
+  document.getElementById('confFill').style.width=r.conf+'%';
+  document.getElementById('biasNote').textContent=
+    `Structure: ${r.structure}. Price at ${(r.pricePos*100).toFixed(0)}% of range. ${r.bos?'BOS '+r.bos+' detected. ':''}Exhaustion: ${r.exhaustPct<40?'Fresh':r.exhaustPct<70?'Building':'High'}. Note: confidence measures signal strength only — the Final Verdict above accounts for all conditions including H1, R:R and structure before recommending action.`;
+  document.getElementById('stepNote').style.display=isStep?'block':'none';
+
+  // Trend strength
+  const ts=document.getElementById('trendStrength');
+  if(mode==='balanced'){
+    ts.style.display='block';
+    const items=[
+      {l:'Structure',v:r.structureScore},
+      {l:'Candle Flow',v:r.flowScore},
+      {l:'BOS Signal',v:r.bosScore},
+      {l:'Energy Left',v:r.energyScore},
+    ];
+    document.getElementById('tsBars').innerHTML=items.map(x=>{
+      const c=x.v>60?'var(--bull)':x.v<40?'var(--bear)':'var(--warn)';
+      return `<div class="ts-row"><div class="ts-label">${x.l}</div><div class="ts-track"><div class="ts-fill" style="width:${x.v}%;background:${c}"></div></div><div class="ts-val" style="color:${c}">${x.v}%</div></div>`;
+    }).join('');
+  } else ts.style.display='none';
+
+  // Exhaustion
+  const ep=r.exhaustPct,exC=ep<40?'var(--bull)':ep<70?'var(--warn)':'var(--bear)';
+  document.getElementById('exhaustText').innerHTML=`Momentum: <b style="color:${exC}">${ep<40?'Fresh — trend has legs':ep<70?'Building — watch for slowdown':'High — reversal / pullback risk'}</b>`;
+  const ef=document.getElementById('exhaustFill');
+  ef.style.width=ep+'%';ef.style.background=`linear-gradient(90deg,var(--bull),${exC})`;
+
+  document.getElementById('statStruct').textContent=r.structure.toUpperCase();
+  document.getElementById('statStruct').style.color=r.structure==='bullish'?'var(--bull)':r.structure==='bearish'?'var(--bear)':'var(--warn)';
+  document.getElementById('statATR').textContent=r.fmt(r.atr);
+  document.getElementById('statBody').textContent=r.bodyPct+'%';
+
+  if(!r.sigs.length) r.sigs.push({t:'warn',txt:'No strong pattern. Wait for clearer setup.'});
+  document.getElementById('sigList').innerHTML=r.sigs.map(s=>{
+    const ic=s.t==='bull'?'▲':s.t==='bear'?'▼':'◆';
+    const c=s.t==='bull'?'var(--bull)':s.t==='bear'?'var(--bear)':'var(--warn)';
+    return `<div class="sig-item"><div class="sig-icon" style="color:${c}">${ic}</div><div class="sig-text">${s.txt}</div></div>`;
+  }).join('');
+
+  const lv=r.levels;
+  document.getElementById('levList').innerHTML=`
+    <div class="lev-row"><span class="lev-name">Supply / High</span><span class="lev-val" style="color:var(--bear)">${r.fmt(lv.hi)}</span><span class="lev-tag tag-supply">SUPPLY</span></div>
+    <div class="lev-row"><span class="lev-name">Mid Level</span><span class="lev-val" style="color:var(--warn)">${r.fmt(lv.mid)}</span><span class="lev-tag tag-mid">50%</span></div>
+    <div class="lev-row"><span class="lev-name">Demand / Low</span><span class="lev-val" style="color:var(--bull)">${r.fmt(lv.lo)}</span><span class="lev-tag tag-demand">DEMAND</span></div>
+    <div class="lev-row"><span class="lev-name">Current Price</span><span class="lev-val" style="color:var(--bright)">${r.fmt(lv.cur)}</span><span class="lev-tag tag-cur">LIVE</span></div>`;
+
+  const sc=r.scalp,isL=r.bias==='LONG';
+  document.getElementById('scalpTitle').textContent=mode==='scalp'?'Scalp Setup — Short Burst':'Trade Setup — Balanced';
+  document.getElementById('scalpGrid').innerHTML=`
+    <div class="scalp-item"><div class="scalp-item-lbl">Entry</div><div class="scalp-item-val" style="color:${col}">${r.fmt(sc.entry)}</div></div>
+    <div class="scalp-item"><div class="scalp-item-lbl">Stop Loss</div><div class="scalp-item-val" style="color:var(--bear)">${r.fmt(isL?sc.slL:sc.slS)}</div></div>
+    <div class="scalp-item"><div class="scalp-item-lbl">TP1</div><div class="scalp-item-val" style="color:var(--bull)">${r.fmt(isL?sc.tp1L:sc.tp1S)}</div></div>
+    <div class="scalp-item"><div class="scalp-item-lbl">TP2</div><div class="scalp-item-val" style="color:var(--bull)">${r.fmt(isL?sc.tp2L:sc.tp2S)}</div></div>
+    <div class="scalp-item"><div class="scalp-item-lbl">R:R Ratio</div><div class="scalp-item-val" style="color:${r.rrGood?'var(--bull)':'var(--bear)'}">${r.rrStr}:1</div></div>
+    <div class="scalp-item"><div class="scalp-item-lbl">ATR (avg)</div><div class="scalp-item-val" style="color:var(--text)">${r.fmt(r.atr)}</div></div>`;
+
+  drawChart(cc,r);
+  document.getElementById('results').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+function drawChart(cc,r){
+  const cv=document.getElementById('cv'),dpr=window.devicePixelRatio||1;
+  const W=cv.offsetWidth||340,H=140;
+  cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px';
+  const ctx=cv.getContext('2d');ctx.scale(dpr,dpr);
+  const pad={t:10,b:10,l:6,r:52},cw=W-pad.l-pad.r,ch=H-pad.t-pad.b;
+  const hi=r.levels.hi,lo=r.levels.lo,span=hi-lo||1;
+  const toY=p=>pad.t+ch-((p-lo)/span)*ch;
+  const n=cc.length,slotW=cw/n,barW=Math.min(slotW*0.5,14);
+
+  ctx.fillStyle='rgba(240,48,96,0.07)';
+  ctx.fillRect(pad.l,toY(hi),cw,Math.max(2,toY(hi-span*0.06)-toY(hi)));
+  ctx.fillStyle='rgba(5,240,160,0.07)';
+  ctx.fillRect(pad.l,toY(lo+span*0.06),cw,Math.max(2,toY(lo)-toY(lo+span*0.06)));
+  ctx.strokeStyle='rgba(240,192,48,0.2)';ctx.setLineDash([3,5]);ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(pad.l,toY(r.levels.mid));ctx.lineTo(pad.l+cw,toY(r.levels.mid));ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font='8px IBM Plex Mono';ctx.textAlign='left';
+  ctx.fillStyle='rgba(240,48,96,0.7)';ctx.fillText(r.fmt(hi),pad.l+cw+4,toY(hi)+4);
+  ctx.fillStyle='rgba(240,192,48,0.6)';ctx.fillText(r.fmt(r.levels.mid),pad.l+cw+4,toY(r.levels.mid)+4);
+  ctx.fillStyle='rgba(5,240,160,0.7)';ctx.fillText(r.fmt(lo),pad.l+cw+4,toY(lo)+4);
+  cc.forEach((c,i)=>{
+    const x=pad.l+i*slotW+slotW/2,bull=c.c>=c.o;
+    const alpha=mode==='balanced'&&i<5?0.45:0.9;
+    const col=bull?'#05f0a0':'#f03060';
+    ctx.strokeStyle=col;ctx.lineWidth=1;ctx.globalAlpha=alpha;
+    ctx.beginPath();ctx.moveTo(x,toY(c.h));ctx.lineTo(x,toY(c.l));ctx.stroke();
+    const bTop=toY(Math.max(c.o,c.c)),bBot=toY(Math.min(c.o,c.c));
+    ctx.fillStyle=col;ctx.fillRect(x-barW/2,bTop,barW,Math.max(1.5,bBot-bTop));
+  });
+  ctx.globalAlpha=1;
+  ctx.fillStyle='rgba(200,224,240,0.8)';ctx.font='9px IBM Plex Mono';ctx.textAlign='right';
+  ctx.fillText(r.fmt(cc[n-1].c),W-2,toY(cc[n-1].c)-3);
+}
+
+buildTFRow();
+</script>
+</body>
+</html>
